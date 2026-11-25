@@ -1,5 +1,4 @@
 fastapi
-uvicorn[standard]
 sqlalchemy
 pymysql
 cryptography
@@ -8,4 +7,4 @@ python-multipart
 numpy
 pandas
 openpyxl
-xgboost
+xgboost-cpu

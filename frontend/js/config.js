@@ -30,7 +30,7 @@ const {
     XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, AreaChart, Area, ComposedChart
 } = window.Recharts || {};
 
-const API_BASE_URL = "http://localhost:8000/api";
+const API_BASE_URL = "/api";
 
 const authFetch = (url, options = {}) => {
     const token = localStorage.getItem("stocksense_token") || "";

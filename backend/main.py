@@ -1,6 +1,13 @@
 import base64
 import os
 import tempfile
+import sys
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
+from app.config import FRONTEND_DIR
 
 from app.config import FRONTEND_DIR
 from app.database import Base, SessionLocal, engine
@@ -63,57 +70,31 @@ def jalankan_migrasi_kolom_tidb():
                 pass
 
 
-@app.get("/api/reset-database-total")
-def reset_database_tidb_total():
-    """Mengosongkan seluruh tabel di TiDB Cloud sekaligus mereset memori model AI di server."""
-    db = SessionLocal()
-    try:
-        db.query(ProductCloud).delete()
-        db.query(HistoryLogCloud).delete()
-        db.query(DatasetCloud).delete()
-        db.query(MLModelCloud).delete()
-        db.query(SubscriptionCloud).delete()
-        db.query(UserCloud).delete()
-        db.commit()
-
-        # Reset state model di RAM server agar benar-benar kosong
-        ml_state["model_xgb"] = None
-        ml_state["active_model_name"] = None
-        ml_state["owner_email"] = None
-
-        return {
-            "status": "SUKSES",
-            "message": "Seluruh data (Users, Products, History, Datasets, Models, Subscriptions) di TiDB Cloud dan memori model berhasil dikosongkan 100%!"
-        }
-    except Exception as e:
-        db.rollback()
-        return {"status": "ERROR", "message": str(e)}
-    finally:
-        db.close()
 
 
-@app.on_event("startup")
-async def hidupkan_mesin():
-    print("Mempersiapkan Server StockSense v5.0 (100% Full TiDB Cloud Tanpa Lokal Fallback)...")
 
-    try:
-        jalankan_migrasi_kolom_tidb()
-    except Exception as e:
-        print(f"Peringatan migrasi kolom: {e}")
+#@app.on_event("startup")
+#async def hidupkan_mesin():
+#    print("Mempersiapkan Server StockSense v5.0 (100% Full TiDB Cloud Tanpa Lokal Fallback)...")
 
-    db = SessionLocal()
-    try:
+#    try:
+#        jalankan_migrasi_kolom_tidb()
+#    except Exception as e:
+#        print(f"Peringatan migrasi kolom: {e}")
+
+#    db = SessionLocal()
+#    try:
         # Murni hanya memuat dari tabel ml_models_cloud di TiDB Cloud (tidak pernah ambil dari folder lokal)
-        muat_model_aktif_dari_tidb(db)
+#        muat_model_aktif_dari_tidb(db)
 
-        total_users = db.query(UserCloud).count()
-        total_products = db.query(ProductCloud).count()
-        total_models = db.query(MLModelCloud).count()
-        print(f"STATUS TIDB CLOUD AKTIF: {total_users} User | {total_products} Produk | {total_models} Model AI di Cloud")
-    except Exception as e:
-        print(f"ERROR KONEKSI TIDB CLOUD: {e}")
-    finally:
-        db.close()
+ #       total_users = db.query(UserCloud).count()
+#        total_products = db.query(ProductCloud).count()
+#        total_models = db.query(MLModelCloud).count()
+#        print(f"STATUS TIDB CLOUD AKTIF: {total_users} User | {total_products} Produk | {total_models} Model AI di Cloud")
+#    except Exception as e:
+#        print(f"ERROR KONEKSI TIDB CLOUD: {e}")
+#    finally:
+#        db.close()
 
 
 app.include_router(auth.router)
