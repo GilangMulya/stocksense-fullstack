@@ -21,11 +21,12 @@ from app.models import (
     UserCloud,
 )
 from app.utils import (
-    buat_id_unik,
+    InMemoryXGBModel,
     ml_state,
     pastikan_model_xgb_siap,
     hitung_batch_metrik_xgboost,
     sinkronkan_produk_user_dengan_xgboost,
+    buat_id_unik,
 )
 
 router = APIRouter(prefix="/api/cloud", tags=["Cloud Dataset & ML Model Upload"])
@@ -387,6 +388,9 @@ def get_cloud_upload_status(
     active_model_row = next((m for m in models if m.is_active == 1), None)
     has_cloud_model = active_model_row is not None
 
+    if has_cloud_model and ml_state.get("model_xgb") is None:
+        pastikan_model_xgb_siap(db, current_user.email)
+
     if not has_cloud_model:
         ml_state["model_xgb"] = None
         ml_state["active_model_name"] = None
@@ -402,6 +406,9 @@ def get_cloud_upload_status(
             current_user, "last_sync_timestamp", "2026-10-06 22:55:24"
         ),
         "has_cloud_model": has_cloud_model,
+        "model_loaded_in_memory": ml_state.get("model_xgb") is not None,
+        "model_load_error": ml_state.get("last_error"),
+
         "active_model_name": (
             f"{active_model_row.model_name} ({active_model_row.filename})"
             if active_model_row
@@ -899,11 +906,8 @@ async def upload_ml_model_to_tidb(
         tmp_path = tmp.name
 
     try:
-        new_xgb = xgb.XGBRegressor()
-        new_xgb.load_model(tmp_path)
+        new_xgb = InMemoryXGBModel(content, ext=ext)
     except Exception as e:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
         raise HTTPException(
             status_code=400,
             detail=f"File konfigurasi model tidak valid: {str(e)}",

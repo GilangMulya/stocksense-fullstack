@@ -15,13 +15,42 @@ from app.models import UserCloud, ProductCloud, HistoryLogCloud, MLModelCloud
 ml_state = {
     "model_xgb": None,
     "active_model_name": None,
-    "owner_email": None
+    "owner_email": None,
+    "last_error": None,
 }
+
+
+class InMemoryXGBModel:
+    """Wrapper ringan xgb.Booster langsung di RAM tanpa scikit-learn dan tanpa file sementara."""
+
+    def __init__(self, raw_bytes: bytes, ext: str = "json"):
+        self.booster = xgb.Booster()
+        data_bytes = raw_bytes
+        if ext == "json":
+            data_bytes = raw_bytes.lstrip(b"\xef\xbb\xbf \t\r\n")
+        try:
+            # 100% in-memory load (langsung dari RAM via bytearray)
+            self.booster.load_model(bytearray(data_bytes))
+        except Exception:
+            # Fallback aman ke /tmp (folder writable Linux Vercel) jika format khusus butuh path file
+            tmp_dir = "/tmp" if os.path.isdir("/tmp") else None
+            with tempfile.NamedTemporaryFile(dir=tmp_dir, delete=False, suffix=f".{ext}") as tmp:
+                tmp.write(data_bytes)
+                tmp_path = tmp.name
+            try:
+                self.booster.load_model(tmp_path)
+            finally:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+
+    def predict(self, X):
+        dmatrix = xgb.DMatrix(X)
+        return self.booster.predict(dmatrix)
 
 
 def muat_model_aktif_dari_tidb(db: Session, owner_email: str = None):
     """
-    Memuat model XGBoost murni dari tabel ml_models_cloud di TiDB Cloud.
+    Memuat model XGBoost murni dari tabel ml_models_cloud di TiDB Cloud langsung ke RAM.
     """
     query = db.query(MLModelCloud).filter(MLModelCloud.is_active == 1)
     if owner_email:
@@ -34,31 +63,26 @@ def muat_model_aktif_dari_tidb(db: Session, owner_email: str = None):
         ml_state["model_xgb"] = None
         ml_state["active_model_name"] = None
         ml_state["owner_email"] = None
+        ml_state["last_error"] = "Belum ada model aktif di tabel ml_models_cloud."
         return None
 
     ext = active_cloud_model.filename.lower().split(".")[-1]
     raw_bytes = base64.b64decode(active_cloud_model.model_base64.encode("utf-8"))
 
-    with tempfile.NamedTemporaryFile(delete=False, suffix=f".{ext}") as tmp:
-        tmp.write(raw_bytes)
-        tmp_path = tmp.name
-
     try:
-        cloud_xgb = xgb.XGBRegressor()
-        cloud_xgb.load_model(tmp_path)
+        cloud_xgb = InMemoryXGBModel(raw_bytes, ext=ext)
         ml_state["model_xgb"] = cloud_xgb
         ml_state["active_model_name"] = f"{active_cloud_model.model_name} ({active_cloud_model.filename})"
         ml_state["owner_email"] = active_cloud_model.owner_email
+        ml_state["last_error"] = None
         return cloud_xgb
     except Exception as ex:
         print(f"Gagal memuat model dari TiDB Cloud: {ex}")
         ml_state["model_xgb"] = None
         ml_state["active_model_name"] = None
         ml_state["owner_email"] = None
+        ml_state["last_error"] = str(ex)
         return None
-    finally:
-        if os.path.exists(tmp_path):
-            os.remove(tmp_path)
 
 
 def pastikan_model_xgb_siap(db: Session, owner_email: str = None):
@@ -73,12 +97,14 @@ def pastikan_model_xgb_siap(db: Session, owner_email: str = None):
             ml_state["model_xgb"] = None
             ml_state["active_model_name"] = None
             ml_state["owner_email"] = None
+            ml_state["last_error"] = None
             return None
         if ml_state.get("model_xgb") is None:
             return muat_model_aktif_dari_tidb(db, owner_email)
         return ml_state.get("model_xgb")
     except Exception as ex:
         print(f"Peringatan cek model XGBoost: {ex}")
+        ml_state["last_error"] = str(ex)
         return ml_state.get("model_xgb")
 
 
